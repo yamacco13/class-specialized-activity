@@ -591,11 +591,25 @@
         // ==========================================
         // 4. Gemini API 호출 (Exponential Backoff 포함)
         // ==========================================
+        function isVercelProxyMode() {
+            const host = window.location.hostname || '';
+            return window.location.protocol.startsWith('http') &&
+                !host.endsWith('.github.io') &&
+                !host.includes('googleusercontent') &&
+                !host.includes('usercontent') &&
+                !host.includes('localhost') &&
+                !host.includes('127.0.0.1');
+        }
+
         async function callGeminiAPI({ systemPrompt, userParts, responseSchema = null }) {
-            // 외부 배포 환경에서는 사용자가 저장한 키 사용, 미입력 시 빈 문자열(Canvas 런타임 자동 주입)
+            // 1) 사용자가 직접 입력한 키가 있으면 우선 사용
+            // 2) 없고 Vercel 등 서버 배포 환경이면 내부 프록시(/api/gemini) 호출
+            // 3) Canvas 미리보기 등에서는 기본 API URL 사용
             const savedKey = (localStorage.getItem('saengibu_gemini_api_key') || '').trim();
-            const apiKey = savedKey || "";
-            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+            const useProxy = !savedKey && isVercelProxyMode();
+            const apiUrl = useProxy
+                ? '/api/gemini'
+                : `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${savedKey}`;
 
             const payload = {
                 contents: [{ role: 'user', parts: userParts }],
@@ -631,7 +645,7 @@
 
                     if (!response.ok) {
                         const errText = await response.text();
-                        if ((response.status === 400 || response.status === 403) && !savedKey) {
+                        if ((response.status === 400 || response.status === 403) && !savedKey && !useProxy) {
                             throw new Error('API 키가 필요합니다. 우측 상단의 [API 키 설정]에서 Gemini API 키를 입력해 주세요.');
                         }
                         throw new Error(`API 오류 (${response.status}): ${errText.slice(0, 150)}`);
@@ -2136,7 +2150,8 @@ ${currentText}
             const dot = document.getElementById('api-key-status-dot');
             if (!dot) return;
             const hasKey = !!(localStorage.getItem('saengibu_gemini_api_key') || '').trim();
-            dot.className = hasKey
+            const isConnected = hasKey || isVercelProxyMode();
+            dot.className = isConnected
                 ? 'w-2 h-2 rounded-full bg-emerald-500'
                 : 'w-2 h-2 rounded-full bg-slate-400';
         }
